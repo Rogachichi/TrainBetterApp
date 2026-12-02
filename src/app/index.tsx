@@ -1,7 +1,9 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useState } from "react";
 import {
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -10,11 +12,9 @@ import {
   View,
 } from "react-native";
 import Body, { ExtendedBodyPart } from "react-native-body-highlighter";
-import {
-  CARDIO_ACTIVITIES,
-  EXERCISES,
-  getMusclesFromIds,
-} from "../constants/exercises";
+import { CreateExerciseForm } from "../components/CreateExerciseModal";
+import { RestTimer } from "../components/RestTimer";
+import { CARDIO_ACTIVITIES, Exercise } from "../constants/exercises";
 import { useWorkouts } from "../context/WorkoutContext";
 
 const getTodayKey = () => new Date().toISOString().split("T")[0];
@@ -30,13 +30,22 @@ export default function TodayScreen() {
     updateSet,
     toggleSetCompleted,
     updateCardioSession,
+    getStreak,
+    allExercises,
+    addCustomExercise,
+    updateCustomExercise,
+    deleteCustomExercise,
+    getMusclesForIds,
   } = useWorkouts();
 
   const [side, setSide] = useState<"front" | "back">("front");
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
   const [cardioModalVisible, setCardioModalVisible] = useState(false);
+  const [createModalVisible, setCreateModalVisible] = useState(false);
+  const [editingExercise, setEditingExercise] = useState<Exercise | null>(null);
 
   const todaySessions = workouts[today] || [];
+  const streak = getStreak();
 
   const completedExIds = todaySessions.flatMap((s) =>
     s.entries
@@ -47,7 +56,7 @@ export default function TodayScreen() {
     .filter((s) => s.type === "cardio" && s.completed && s.cardioActivityId)
     .map((s) => s.cardioActivityId!);
 
-  const bodyData: ExtendedBodyPart[] = getMusclesFromIds(
+  const bodyData: ExtendedBodyPart[] = getMusclesForIds(
     completedExIds,
     completedCardioIds,
   ).map((slug) => ({ slug, intensity: 2 }));
@@ -55,9 +64,45 @@ export default function TodayScreen() {
   const activeSession = todaySessions.find((s) => s.id === editingSessionId);
 
   return (
-    <View style={styles.container}>
-      <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.dateLabel}>Dzisiaj • {today}</Text>
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+      keyboardVerticalOffset={90}
+    >
+      <ScrollView
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={styles.topHeaderRow}>
+          <Text style={styles.dateLabel}>Dzisiaj • {today}</Text>
+
+          <View
+            style={[
+              styles.streakBadge,
+              streak.count > 0 && styles.streakBadgeActive,
+            ]}
+          >
+            <Ionicons
+              name="flame"
+              size={18}
+              color={
+                streak.count > 0
+                  ? streak.isTodayDone
+                    ? "#F97316"
+                    : "#FB923C"
+                  : "#71717A"
+              }
+            />
+            <Text
+              style={[
+                styles.streakText,
+                streak.count > 0 && styles.streakTextActive,
+              ]}
+            >
+              {streak.count} {streak.count === 1 ? "dzień" : "dni"}
+            </Text>
+          </View>
+        </View>
 
         <View style={styles.summaryBox}>
           <View style={styles.summaryHeader}>
@@ -83,6 +128,8 @@ export default function TodayScreen() {
             />
           </View>
         </View>
+
+        <RestTimer />
 
         {todaySessions.map((session) => (
           <View key={session.id} style={styles.sessionContainer}>
@@ -164,7 +211,9 @@ export default function TodayScreen() {
               </View>
             ) : (
               session.entries.map((entry) => {
-                const exInfo = EXERCISES.find((e) => e.id === entry.exerciseId);
+                const exInfo = allExercises.find(
+                  (e) => e.id === entry.exerciseId,
+                );
                 return (
                   <View key={entry.exerciseId} style={styles.exerciseCard}>
                     <Text style={styles.exerciseName}>{exInfo?.name}</Text>
@@ -287,51 +336,128 @@ export default function TodayScreen() {
         </View>
       </ScrollView>
 
+      {/* Modal wyboru i edycji ćwiczeń */}
       <Modal visible={!!editingSessionId} animationType="slide" transparent>
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Wybierz ćwiczenia</Text>
-              <TouchableOpacity
-                style={styles.doneBtn}
-                onPress={() => setEditingSessionId(null)}
-              >
-                <Text style={styles.doneBtnText}>Gotowe</Text>
-              </TouchableOpacity>
-            </View>
-            <ScrollView>
-              {EXERCISES.map((ex) => {
-                const isSelected = activeSession?.entries.some(
-                  (e) => e.exerciseId === ex.id,
-                );
-                return (
-                  <TouchableOpacity
-                    key={ex.id}
-                    style={[
-                      styles.modalItem,
-                      isSelected && styles.modalItemSelected,
-                    ]}
-                    onPress={() =>
-                      editingSessionId &&
-                      toggleExerciseInSession(today, editingSessionId, ex.id)
+            {createModalVisible ? (
+              <CreateExerciseForm
+                initialExercise={editingExercise}
+                onBack={() => {
+                  setCreateModalVisible(false);
+                  setEditingExercise(null);
+                }}
+                onSave={(name, muscles) => {
+                  if (editingExercise) {
+                    updateCustomExercise(editingExercise.id, name, muscles);
+                  } else {
+                    const newId = addCustomExercise(name, "Własne", muscles);
+                    if (editingSessionId) {
+                      toggleExerciseInSession(today, editingSessionId, newId);
                     }
+                  }
+                }}
+              />
+            ) : (
+              <>
+                <View style={styles.modalHeader}>
+                  <Text style={styles.modalTitle}>Wybierz ćwiczenia</Text>
+                  <TouchableOpacity
+                    style={styles.doneBtn}
+                    onPress={() => {
+                      setCreateModalVisible(false);
+                      setEditingExercise(null);
+                      setEditingSessionId(null);
+                    }}
                   >
-                    <Text style={styles.modalItemName}>{ex.name}</Text>
-                    <Ionicons
-                      name={
-                        isSelected ? "checkmark-circle" : "add-circle-outline"
-                      }
-                      size={24}
-                      color={isSelected ? "#22C55E" : "#71717A"}
-                    />
+                    <Text style={styles.doneBtnText}>Gotowe</Text>
                   </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
+                </View>
+
+                <TouchableOpacity
+                  style={styles.createExBtn}
+                  onPress={() => {
+                    setEditingExercise(null);
+                    setCreateModalVisible(true);
+                  }}
+                >
+                  <Text style={styles.createExBtnText}>
+                    + Stwórz własne ćwiczenie
+                  </Text>
+                </TouchableOpacity>
+
+                <ScrollView>
+                  {allExercises.map((ex) => {
+                    const isSelected = activeSession?.entries.some(
+                      (e) => e.exerciseId === ex.id,
+                    );
+                    const isCustom = ex.id.startsWith("custom-");
+                    return (
+                      <TouchableOpacity
+                        key={ex.id}
+                        style={[
+                          styles.modalItem,
+                          isSelected && styles.modalItemSelected,
+                        ]}
+                        onPress={() =>
+                          editingSessionId &&
+                          toggleExerciseInSession(
+                            today,
+                            editingSessionId,
+                            ex.id,
+                          )
+                        }
+                      >
+                        <Text style={[styles.modalItemName, { flex: 1 }]}>
+                          {ex.name}
+                        </Text>
+                        <View style={styles.modalItemActions}>
+                          {isCustom && (
+                            <>
+                              <TouchableOpacity
+                                onPress={() => {
+                                  setEditingExercise(ex);
+                                  setCreateModalVisible(true);
+                                }}
+                              >
+                                <Ionicons
+                                  name="pencil-outline"
+                                  size={20}
+                                  color="#A1A1AA"
+                                />
+                              </TouchableOpacity>
+                              <TouchableOpacity
+                                onPress={() => deleteCustomExercise(ex.id)}
+                              >
+                                <Ionicons
+                                  name="trash-outline"
+                                  size={20}
+                                  color="#EF4444"
+                                />
+                              </TouchableOpacity>
+                            </>
+                          )}
+                          <Ionicons
+                            name={
+                              isSelected
+                                ? "checkmark-circle"
+                                : "add-circle-outline"
+                            }
+                            size={24}
+                            color={isSelected ? "#22C55E" : "#71717A"}
+                          />
+                        </View>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              </>
+            )}
           </View>
         </View>
       </Modal>
 
+      {/* Modal aktywności cardio */}
       <Modal visible={cardioModalVisible} animationType="slide" transparent>
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
@@ -357,14 +483,43 @@ export default function TodayScreen() {
           </View>
         </View>
       </Modal>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: "#121212" },
   content: { padding: 16, paddingBottom: 40 },
-  dateLabel: { color: "#22C55E", fontWeight: "700", marginBottom: 10 },
+  topHeaderRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 12,
+  },
+  dateLabel: { color: "#22C55E", fontWeight: "700" },
+  streakBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: "#18181B",
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: "#27272A",
+  },
+  streakBadgeActive: {
+    backgroundColor: "#2A1810",
+    borderColor: "#F97316",
+  },
+  streakText: {
+    color: "#A1A1AA",
+    fontSize: 13,
+    fontWeight: "bold",
+  },
+  streakTextActive: {
+    color: "#F97316",
+  },
   summaryBox: {
     backgroundColor: "#18181B",
     borderRadius: 16,
@@ -512,6 +667,14 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   doneBtnText: { color: "#09090B", fontWeight: "bold" },
+  createExBtn: {
+    backgroundColor: "#27272A",
+    padding: 12,
+    borderRadius: 10,
+    alignItems: "center",
+    marginBottom: 12,
+  },
+  createExBtnText: { color: "#22C55E", fontWeight: "bold", fontSize: 14 },
   modalItem: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -524,4 +687,5 @@ const styles = StyleSheet.create({
   },
   modalItemSelected: { backgroundColor: "#14261B" },
   modalItemName: { color: "#FFFFFF", fontSize: 15, fontWeight: "600" },
+  modalItemActions: { flexDirection: "row", alignItems: "center", gap: 12 },
 });
