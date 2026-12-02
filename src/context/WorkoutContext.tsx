@@ -1,5 +1,9 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, { createContext, useContext, useEffect, useState } from "react";
+import { Slug } from "react-native-body-highlighter";
+import { CARDIO_ACTIVITIES, Exercise, EXERCISES } from "../constants/exercises";
+
+const CUSTOM_EXERCISES_KEY = "@trainbetter_custom_exercises_v1";
 
 const STORAGE_KEY = "@trainbetter_workouts_v3";
 
@@ -71,6 +75,19 @@ type WorkoutContextType = {
     value: string | boolean,
   ) => void;
   getPersonalBests: () => PersonalBest[];
+
+  getStreak: () => { count: number; isTodayDone: boolean };
+
+  allExercises: Exercise[];
+  addCustomExercise: (
+    name: string,
+    category: string,
+    muscles: Slug[],
+  ) => string;
+  getMusclesForIds: (exerciseIds: string[], cardioIds?: string[]) => Slug[];
+
+  updateCustomExercise: (id: string, name: string, muscles: Slug[]) => void;
+  deleteCustomExercise: (id: string) => void;
 };
 
 const WorkoutContext = createContext<WorkoutContextType>({
@@ -83,10 +100,71 @@ const WorkoutContext = createContext<WorkoutContextType>({
   toggleSetCompleted: () => {},
   updateCardioSession: () => {},
   getPersonalBests: () => [],
+  getStreak: () => ({ count: 0, isTodayDone: false }),
+  allExercises: EXERCISES,
+  addCustomExercise: () => "",
+  getMusclesForIds: () => [],
+  updateCustomExercise: () => {},
+  deleteCustomExercise: () => {},
 });
 
 export function WorkoutProvider({ children }: { children: React.ReactNode }) {
   const [workouts, setWorkouts] = useState<WorkoutsByDate>({});
+
+  const [customExercises, setCustomExercises] = useState<Exercise[]>([]);
+
+  useEffect(() => {
+    AsyncStorage.getItem(CUSTOM_EXERCISES_KEY).then((saved) => {
+      if (saved) setCustomExercises(JSON.parse(saved));
+    });
+  }, []);
+
+  const allExercises = [...EXERCISES, ...customExercises];
+
+  const addCustomExercise = (
+    name: string,
+    category: string,
+    muscles: Slug[],
+  ) => {
+    const id = `custom-${Date.now()}`;
+    const newEx: Exercise = { id, name: name.trim(), category, muscles };
+    const next = [...customExercises, newEx];
+    setCustomExercises(next);
+    AsyncStorage.setItem(CUSTOM_EXERCISES_KEY, JSON.stringify(next));
+    return id;
+  };
+
+  const updateCustomExercise = (id: string, name: string, muscles: Slug[]) => {
+    const next = customExercises.map((ex) =>
+      ex.id === id ? { ...ex, name: name.trim(), muscles } : ex,
+    );
+    setCustomExercises(next);
+    AsyncStorage.setItem(CUSTOM_EXERCISES_KEY, JSON.stringify(next));
+  };
+
+  const deleteCustomExercise = (id: string) => {
+    const next = customExercises.filter((ex) => ex.id !== id);
+    setCustomExercises(next);
+    AsyncStorage.setItem(CUSTOM_EXERCISES_KEY, JSON.stringify(next));
+  };
+
+  const getMusclesForIds = (
+    exerciseIds: string[],
+    cardioIds: string[] = [],
+  ): Slug[] => {
+    const muscleSet = new Set<Slug>();
+    exerciseIds.forEach((id) => {
+      allExercises
+        .find((e) => e.id === id)
+        ?.muscles.forEach((m) => muscleSet.add(m));
+    });
+    cardioIds.forEach((id) => {
+      CARDIO_ACTIVITIES.find((c) => c.id === id)?.muscles.forEach((m) =>
+        muscleSet.add(m),
+      );
+    });
+    return Array.from(muscleSet);
+  };
 
   useEffect(() => {
     AsyncStorage.getItem(STORAGE_KEY).then((saved) => {
@@ -276,6 +354,38 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
     return Object.values(pbMap).sort((a, b) => b.weight - a.weight);
   };
 
+  const getStreak = () => {
+    const isDateCompleted = (dateStr: string) => {
+      const sessions = workouts[dateStr] || [];
+      return sessions.some(
+        (s) =>
+          (s.type === "gym" &&
+            s.entries.some((e) => e.sets.some((set) => set.completed))) ||
+          (s.type === "cardio" && s.completed),
+      );
+    };
+
+    const formatDate = (d: Date) => d.toISOString().split("T")[0];
+
+    const today = new Date();
+    const todayStr = formatDate(today);
+    const isTodayDone = isDateCompleted(todayStr);
+
+    // Jeśli dziś już zrobione, liczymy od dziś; jeśli nie, sprawdzamy od wczoraj
+    const cursor = new Date(today);
+    if (!isTodayDone) {
+      cursor.setDate(cursor.getDate() - 1);
+    }
+
+    let count = 0;
+    while (isDateCompleted(formatDate(cursor))) {
+      count += 1;
+      cursor.setDate(cursor.getDate() - 1);
+    }
+
+    return { count, isTodayDone };
+  };
+
   return (
     <WorkoutContext.Provider
       value={{
@@ -288,6 +398,12 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
         toggleSetCompleted,
         updateCardioSession,
         getPersonalBests,
+        getStreak,
+        allExercises,
+        addCustomExercise,
+        getMusclesForIds,
+        updateCustomExercise,
+        deleteCustomExercise,
       }}
     >
       {children}

@@ -1,10 +1,9 @@
 import { Ionicons } from "@expo/vector-icons";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
-import { EXERCISES } from "../constants/exercises";
 import { useWorkouts } from "../context/WorkoutContext";
 
 export default function RecordsScreen() {
-  const { getPersonalBests } = useWorkouts();
+  const { getPersonalBests, allExercises } = useWorkouts();
   const records = getPersonalBests();
 
   return (
@@ -23,7 +22,7 @@ export default function RecordsScreen() {
         </View>
       ) : (
         records.map((pb) => {
-          const ex = EXERCISES.find((e) => e.id === pb.exerciseId);
+          const ex = allExercises.find((e) => e.id === pb.exerciseId);
           return (
             <View key={pb.exerciseId} style={styles.card}>
               <View style={{ flex: 1 }}>
