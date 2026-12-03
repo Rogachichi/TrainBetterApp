@@ -10,26 +10,19 @@ export default function TabLayout() {
           headerStyle: { backgroundColor: "#121212" },
           headerTintColor: "#ffffff",
           tabBarStyle: {
-            backgroundColor: "#18181B",
+            backgroundColor: "#121212",
             borderTopColor: "#27272A",
-            height: 85,
-            paddingBottom: 25,
-            paddingTop: 8,
           },
-          tabBarActiveTintColor: "#22C55E", // Zielony akcent aktywnej zakładki
-          tabBarInactiveTintColor: "#A1A1AA",
+          tabBarActiveTintColor: "#22C55E",
+          tabBarInactiveTintColor: "#71717A",
         }}
       >
         <Tabs.Screen
-          name="index"
+          name="diet"
           options={{
-            title: "Dziś",
+            title: "Dieta",
             tabBarIcon: ({ color, size }) => (
-              <Ionicons
-                name="barbell-outline"
-                size={size}
-                color={color as string}
-              />
+              <Ionicons name="restaurant-outline" size={size} color={color} />
             ),
           }}
         />
@@ -38,51 +31,43 @@ export default function TabLayout() {
           options={{
             title: "Kalendarz",
             tabBarIcon: ({ color, size }) => (
-              <Ionicons
-                name="calendar-outline"
-                size={size}
-                color={color as string}
-              />
+              <Ionicons name="calendar-outline" size={size} color={color} />
             ),
           }}
         />
         <Tabs.Screen
-          name="diet"
+          name="index"
           options={{
-            title: "Dieta",
+            title: "Dziś",
             tabBarIcon: ({ color, size }) => (
-              <Ionicons
-                name="restaurant-outline"
-                size={size}
-                color={color as string}
-              />
-            ),
-          }}
-        />
-        <Tabs.Screen
-          name="goals"
-          options={{
-            title: "Cele",
-            tabBarIcon: ({ color, size }) => (
-              <Ionicons
-                name="trophy-outline"
-                size={size}
-                color={color as string}
-              />
+              <Ionicons name="barbell-outline" size={size} color={color} />
             ),
           }}
         />
         <Tabs.Screen
           name="records"
           options={{
-            title: "Rekordy",
+            title: "Cele i PB",
+            headerTitle: "Rekordy i cele",
             tabBarIcon: ({ color, size }) => (
-              <Ionicons
-                name="medal-outline"
-                size={size}
-                color={color as string}
-              />
+              <Ionicons name="trophy-outline" size={size} color={color} />
             ),
+          }}
+        />
+        <Tabs.Screen
+          name="learn"
+          options={{
+            title: "Nauka",
+            tabBarIcon: ({ color, size }) => (
+              <Ionicons name="book-outline" size={size} color={color} />
+            ),
+          }}
+        />
+        {/* Ukrywamy stary plik goals.tsx, żeby nie dublował zakładki */}
+        <Tabs.Screen
+          name="goals"
+          options={{
+            href: null,
           }}
         />
       </Tabs>

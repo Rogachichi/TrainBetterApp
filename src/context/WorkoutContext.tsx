@@ -3,9 +3,9 @@ import React, { createContext, useContext, useEffect, useState } from "react";
 import { Slug } from "react-native-body-highlighter";
 import { CARDIO_ACTIVITIES, Exercise, EXERCISES } from "../constants/exercises";
 
-const CUSTOM_EXERCISES_KEY = "@trainbetter_custom_exercises_v1";
-
 const STORAGE_KEY = "@trainbetter_workouts_v3";
+const CUSTOM_EXERCISES_KEY = "@trainbetter_custom_exercises_v1";
+const WEEKLY_TEMPLATE_KEY = "@trainbetter_weekly_template_v1";
 
 export type WorkoutSet = {
   id: string;
@@ -32,6 +32,17 @@ export type WorkoutSession = {
 
 export type WorkoutsByDate = Record<string, WorkoutSession[]>;
 
+export type TemplateSession = {
+  id: string;
+  title: string;
+  type: "gym" | "cardio";
+  exerciseIds: string[];
+  cardioActivityId?: string;
+};
+
+// 0 = Niedziela, 1 = Poniedziałek, ..., 6 = Sobota
+export type WeeklyTemplate = Record<number, TemplateSession[]>;
+
 export type PersonalBest = {
   exerciseId: string;
   weight: number;
@@ -41,6 +52,8 @@ export type PersonalBest = {
 
 type WorkoutContextType = {
   workouts: WorkoutsByDate;
+  weeklyTemplate: WeeklyTemplate;
+  getSessionsForDate: (date: string) => WorkoutSession[];
   addSession: (
     date: string,
     type: "gym" | "cardio",
@@ -74,24 +87,39 @@ type WorkoutContextType = {
     field: "duration" | "distance" | "completed",
     value: string | boolean,
   ) => void;
+  addTemplateSession: (
+    dayOfWeek: number,
+    type: "gym" | "cardio",
+    title: string,
+    cardioActivityId?: string,
+  ) => string;
+  removeTemplateSession: (dayOfWeek: number, sessionId: string) => void;
+  toggleExerciseInTemplate: (
+    dayOfWeek: number,
+    sessionId: string,
+    exerciseId: string,
+  ) => void;
   getPersonalBests: () => PersonalBest[];
-
+  getLastPerformance: (
+    exerciseId: string,
+    beforeDate: string,
+  ) => { date: string; sets: WorkoutSet[] } | null;
   getStreak: () => { count: number; isTodayDone: boolean };
-
   allExercises: Exercise[];
   addCustomExercise: (
     name: string,
     category: string,
     muscles: Slug[],
   ) => string;
-  getMusclesForIds: (exerciseIds: string[], cardioIds?: string[]) => Slug[];
-
   updateCustomExercise: (id: string, name: string, muscles: Slug[]) => void;
   deleteCustomExercise: (id: string) => void;
+  getMusclesForIds: (exerciseIds: string[], cardioIds?: string[]) => Slug[];
 };
 
 const WorkoutContext = createContext<WorkoutContextType>({
   workouts: {},
+  weeklyTemplate: {},
+  getSessionsForDate: () => [],
   addSession: () => "",
   removeSession: () => {},
   toggleExerciseInSession: () => {},
@@ -99,25 +127,51 @@ const WorkoutContext = createContext<WorkoutContextType>({
   updateSet: () => {},
   toggleSetCompleted: () => {},
   updateCardioSession: () => {},
+  addTemplateSession: () => "",
+  removeTemplateSession: () => {},
+  toggleExerciseInTemplate: () => {},
   getPersonalBests: () => [],
+  getLastPerformance: () => null,
   getStreak: () => ({ count: 0, isTodayDone: false }),
   allExercises: EXERCISES,
   addCustomExercise: () => "",
-  getMusclesForIds: () => [],
   updateCustomExercise: () => {},
   deleteCustomExercise: () => {},
+  getMusclesForIds: () => [],
 });
+
+const getTodayKey = () => new Date().toISOString().split("T")[0];
+
+const getDayOfWeekFromDate = (dateStr: string) => {
+  return new Date(`${dateStr}T12:00:00`).getDay();
+};
 
 export function WorkoutProvider({ children }: { children: React.ReactNode }) {
   const [workouts, setWorkouts] = useState<WorkoutsByDate>({});
-
   const [customExercises, setCustomExercises] = useState<Exercise[]>([]);
+  const [weeklyTemplate, setWeeklyTemplate] = useState<WeeklyTemplate>({});
 
   useEffect(() => {
+    AsyncStorage.getItem(STORAGE_KEY).then((saved) => {
+      if (saved) setWorkouts(JSON.parse(saved));
+    });
     AsyncStorage.getItem(CUSTOM_EXERCISES_KEY).then((saved) => {
       if (saved) setCustomExercises(JSON.parse(saved));
     });
+    AsyncStorage.getItem(WEEKLY_TEMPLATE_KEY).then((saved) => {
+      if (saved) setWeeklyTemplate(JSON.parse(saved));
+    });
   }, []);
+
+  const saveWorkouts = (next: WorkoutsByDate) => {
+    setWorkouts(next);
+    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+  };
+
+  const saveTemplate = (next: WeeklyTemplate) => {
+    setWeeklyTemplate(next);
+    AsyncStorage.setItem(WEEKLY_TEMPLATE_KEY, JSON.stringify(next));
+  };
 
   const allExercises = [...EXERCISES, ...customExercises];
 
@@ -166,16 +220,38 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
     return Array.from(muscleSet);
   };
 
-  useEffect(() => {
-    AsyncStorage.getItem(STORAGE_KEY).then((saved) => {
-      if (saved) setWorkouts(JSON.parse(saved));
-    });
-  }, []);
-
-  const saveWorkouts = (next: WorkoutsByDate) => {
-    setWorkouts(next);
-    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+  // Zwraca sesje dla danej daty (zapisane ręcznie albo wygenerowane z planu tygodnia)
+  const getSessionsForDate = (date: string): WorkoutSession[] => {
+    if (workouts[date] !== undefined) {
+      return workouts[date];
+    }
+    if (date < getTodayKey()) {
+      return [];
+    }
+    const dayOfWeek = getDayOfWeekFromDate(date);
+    const tplSessions = weeklyTemplate[dayOfWeek] || [];
+    return tplSessions.map((tpl) => ({
+      id: `tpl-${tpl.id}`,
+      title: tpl.title,
+      type: tpl.type,
+      cardioActivityId: tpl.cardioActivityId,
+      duration: "",
+      distance: "",
+      completed: false,
+      entries: tpl.exerciseIds.map((exId) => ({
+        exerciseId: exId,
+        sets: Array.from({ length: 3 }, (_, i) => ({
+          id: `tpl-${tpl.id}-${exId}-${i}`,
+          weight: "",
+          reps: "10",
+          completed: false,
+        })),
+      })),
+    }));
   };
+
+  // Pomocnik: pobiera aktualne sesje dnia (z szablonu jeśli trzeba) przed ich edycją
+  const getBaseSessions = (date: string) => getSessionsForDate(date);
 
   const addSession = (
     date: string,
@@ -194,17 +270,16 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
       distance: "",
       completed: false,
     };
-    const current = workouts[date] || [];
+    const current = getBaseSessions(date);
     saveWorkouts({ ...workouts, [date]: [...current, newSession] });
     return id;
   };
 
   const removeSession = (date: string, sessionId: string) => {
-    const current = workouts[date] || [];
+    const current = getBaseSessions(date);
     const updated = current.filter((s) => s.id !== sessionId);
-    const next = { ...workouts, [date]: updated };
-    if (updated.length === 0) delete next[date];
-    saveWorkouts(next);
+    // Zapisujemy nawet pustą tablicę [], żeby szablon nie przywrócił usuniętego treningu tego dnia
+    saveWorkouts({ ...workouts, [date]: updated });
   };
 
   const toggleExerciseInSession = (
@@ -212,7 +287,7 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
     sessionId: string,
     exerciseId: string,
   ) => {
-    const current = workouts[date] || [];
+    const current = getBaseSessions(date);
     const updated = current.map((session) => {
       if (session.id !== sessionId) return session;
       const exists = session.entries.some((e) => e.exerciseId === exerciseId);
@@ -237,7 +312,7 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
   };
 
   const addSet = (date: string, sessionId: string, exerciseId: string) => {
-    const current = workouts[date] || [];
+    const current = getBaseSessions(date);
     const updated = current.map((session) => {
       if (session.id !== sessionId) return session;
       return {
@@ -271,7 +346,7 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
     field: "weight" | "reps",
     value: string,
   ) => {
-    const current = workouts[date] || [];
+    const current = getBaseSessions(date);
     const updated = current.map((session) => {
       if (session.id !== sessionId) return session;
       return {
@@ -296,7 +371,7 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
     exerciseId: string,
     setId: string,
   ) => {
-    const current = workouts[date] || [];
+    const current = getBaseSessions(date);
     const updated = current.map((session) => {
       if (session.id !== sessionId) return session;
       return {
@@ -321,11 +396,58 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
     field: "duration" | "distance" | "completed",
     value: string | boolean,
   ) => {
-    const current = workouts[date] || [];
+    const current = getBaseSessions(date);
     const updated = current.map((session) =>
       session.id === sessionId ? { ...session, [field]: value } : session,
     );
     saveWorkouts({ ...workouts, [date]: updated });
+  };
+
+  // --- PLAN TYGODNIOWY (SZABLON) ---
+  const addTemplateSession = (
+    dayOfWeek: number,
+    type: "gym" | "cardio",
+    title: string,
+    cardioActivityId?: string,
+  ) => {
+    const id = `ts-${Date.now()}`;
+    const newTpl: TemplateSession = {
+      id,
+      title,
+      type,
+      exerciseIds: [],
+      cardioActivityId,
+    };
+    const current = weeklyTemplate[dayOfWeek] || [];
+    saveTemplate({ ...weeklyTemplate, [dayOfWeek]: [...current, newTpl] });
+    return id;
+  };
+
+  const removeTemplateSession = (dayOfWeek: number, sessionId: string) => {
+    const current = weeklyTemplate[dayOfWeek] || [];
+    const updated = current.filter((s) => s.id !== sessionId);
+    const next = { ...weeklyTemplate, [dayOfWeek]: updated };
+    if (updated.length === 0) delete next[dayOfWeek];
+    saveTemplate(next);
+  };
+
+  const toggleExerciseInTemplate = (
+    dayOfWeek: number,
+    sessionId: string,
+    exerciseId: string,
+  ) => {
+    const current = weeklyTemplate[dayOfWeek] || [];
+    const updated = current.map((s) => {
+      if (s.id !== sessionId) return s;
+      const exists = s.exerciseIds.includes(exerciseId);
+      return {
+        ...s,
+        exerciseIds: exists
+          ? s.exerciseIds.filter((id) => id !== exerciseId)
+          : [...s.exerciseIds, exerciseId],
+      };
+    });
+    saveTemplate({ ...weeklyTemplate, [dayOfWeek]: updated });
   };
 
   const getPersonalBests = (): PersonalBest[] => {
@@ -354,6 +476,26 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
     return Object.values(pbMap).sort((a, b) => b.weight - a.weight);
   };
 
+  const getLastPerformance = (exerciseId: string, beforeDate: string) => {
+    const pastDates = Object.keys(workouts)
+      .filter((d) => d < beforeDate)
+      .sort((a, b) => b.localeCompare(a));
+
+    for (const date of pastDates) {
+      const sessions = workouts[date] || [];
+      for (const session of sessions) {
+        if (session.type !== "gym") continue;
+        const entry = session.entries.find((e) => e.exerciseId === exerciseId);
+        if (!entry) continue;
+        const completedSets = entry.sets.filter((s) => s.completed);
+        if (completedSets.length > 0) {
+          return { date, sets: completedSets };
+        }
+      }
+    }
+    return null;
+  };
+
   const getStreak = () => {
     const isDateCompleted = (dateStr: string) => {
       const sessions = workouts[dateStr] || [];
@@ -371,7 +513,6 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
     const todayStr = formatDate(today);
     const isTodayDone = isDateCompleted(todayStr);
 
-    // Jeśli dziś już zrobione, liczymy od dziś; jeśli nie, sprawdzamy od wczoraj
     const cursor = new Date(today);
     if (!isTodayDone) {
       cursor.setDate(cursor.getDate() - 1);
@@ -390,6 +531,8 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
     <WorkoutContext.Provider
       value={{
         workouts,
+        weeklyTemplate,
+        getSessionsForDate,
         addSession,
         removeSession,
         toggleExerciseInSession,
@@ -397,13 +540,17 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
         updateSet,
         toggleSetCompleted,
         updateCardioSession,
+        addTemplateSession,
+        removeTemplateSession,
+        toggleExerciseInTemplate,
         getPersonalBests,
+        getLastPerformance,
         getStreak,
         allExercises,
         addCustomExercise,
-        getMusclesForIds,
         updateCustomExercise,
         deleteCustomExercise,
+        getMusclesForIds,
       }}
     >
       {children}
