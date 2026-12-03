@@ -22,7 +22,7 @@ const getTodayKey = () => new Date().toISOString().split("T")[0];
 export default function TodayScreen() {
   const today = getTodayKey();
   const {
-    workouts,
+    getSessionsForDate,
     addSession,
     removeSession,
     toggleExerciseInSession,
@@ -30,6 +30,7 @@ export default function TodayScreen() {
     updateSet,
     toggleSetCompleted,
     updateCardioSession,
+    getLastPerformance,
     getStreak,
     allExercises,
     addCustomExercise,
@@ -44,7 +45,7 @@ export default function TodayScreen() {
   const [createModalVisible, setCreateModalVisible] = useState(false);
   const [editingExercise, setEditingExercise] = useState<Exercise | null>(null);
 
-  const todaySessions = workouts[today] || [];
+  const todaySessions = getSessionsForDate(today);
   const streak = getStreak();
 
   const completedExIds = todaySessions.flatMap((s) =>
@@ -214,9 +215,18 @@ export default function TodayScreen() {
                 const exInfo = allExercises.find(
                   (e) => e.id === entry.exerciseId,
                 );
+                const lastPerf = getLastPerformance(entry.exerciseId, today);
                 return (
                   <View key={entry.exerciseId} style={styles.exerciseCard}>
                     <Text style={styles.exerciseName}>{exInfo?.name}</Text>
+                    {lastPerf && (
+                      <Text style={styles.lastPerfText}>
+                        Ostatnio ({lastPerf.date}):{" "}
+                        {lastPerf.sets
+                          .map((s) => `${s.weight || 0} kg × ${s.reps || 0}`)
+                          .join(", ")}
+                      </Text>
+                    )}
                     <View style={styles.tableHeader}>
                       <Text style={[styles.colText, { width: 40 }]}>Seria</Text>
                       <Text style={[styles.colText, { flex: 1 }]}>
@@ -594,7 +604,13 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
     fontSize: 15,
     fontWeight: "bold",
+    marginBottom: 4,
+  },
+  lastPerfText: {
+    color: "#22C55E",
+    fontSize: 12,
     marginBottom: 10,
+    fontWeight: "500",
   },
   tableHeader: { flexDirection: "row", marginBottom: 6, paddingHorizontal: 4 },
   colText: { color: "#71717A", fontSize: 12, fontWeight: "600" },
