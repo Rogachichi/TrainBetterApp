@@ -44,8 +44,9 @@ export default function CalendarScreen() {
     getMusclesForIds,
   } = useWorkouts();
 
+  const todayKey = getTodayKey();
   const [viewMode, setViewMode] = useState<"calendar" | "template">("calendar");
-  const [selectedDate, setSelectedDate] = useState(getTodayKey());
+  const [selectedDate, setSelectedDate] = useState(todayKey);
   const [selectedWeekday, setSelectedWeekday] = useState<number>(1);
   const [side, setSide] = useState<"front" | "back">("front");
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
@@ -53,7 +54,8 @@ export default function CalendarScreen() {
   const [createModalVisible, setCreateModalVisible] = useState(false);
   const [editingExercise, setEditingExercise] = useState<Exercise | null>(null);
 
-  // Kropki w kalendarzu: zapisane treningi + zaplanowane z szablonu na najbliższe 60 dni
+  const isPastDate = selectedDate < todayKey;
+
   const markedDates: Record<string, any> = {};
   Object.keys(workouts).forEach((date) => {
     if (workouts[date]?.length > 0) {
@@ -81,7 +83,6 @@ export default function CalendarScreen() {
     selectedTextColor: "#09090B",
   };
 
-  // Dane dla wybranego dnia w kalendarzu
   const daySessions = getSessionsForDate(selectedDate);
   const dayExIds = daySessions.flatMap((s) =>
     s.entries.map((e) => e.exerciseId),
@@ -95,7 +96,6 @@ export default function CalendarScreen() {
     dayCardioIds,
   ).map((slug) => ({ slug, intensity: 2 }));
 
-  // Dane dla wybranego dnia w szablonie tygodnia
   const tplSessions = weeklyTemplate[selectedWeekday] || [];
   const tplExIds = tplSessions.flatMap((s) => s.exerciseIds);
   const tplCardioIds = tplSessions
@@ -124,6 +124,7 @@ export default function CalendarScreen() {
       );
       setEditingSessionId(newId);
     } else {
+      if (isPastDate) return;
       const count = daySessions.filter((s) => s.type === "gym").length + 1;
       const newId = addSession(selectedDate, "gym", `Siłownia #${count}`);
       setEditingSessionId(newId);
@@ -155,7 +156,6 @@ export default function CalendarScreen() {
   return (
     <View style={styles.container}>
       <ScrollView contentContainerStyle={styles.content}>
-        {/* PRZEŁĄCZNIK TRYBU */}
         <View style={styles.segmentContainer}>
           <TouchableOpacity
             style={[
@@ -209,7 +209,9 @@ export default function CalendarScreen() {
 
             <View style={styles.detailsCard}>
               <View style={styles.headerRow}>
-                <Text style={styles.dateTitle}>Plan na: {selectedDate}</Text>
+                <Text style={styles.dateTitle}>
+                  {isPastDate ? "Historia:" : "Plan na:"} {selectedDate}
+                </Text>
                 {daySessions.length > 0 && (
                   <TouchableOpacity
                     style={styles.sideBtn}
@@ -237,7 +239,9 @@ export default function CalendarScreen() {
 
               {daySessions.length === 0 ? (
                 <Text style={styles.emptyText}>
-                  Brak zaplanowanych treningów.
+                  {isPastDate
+                    ? "Brak zapisanych treningów tego dnia."
+                    : "Brak zaplanowanych treningów."}
                 </Text>
               ) : (
                 daySessions.map((session) => (
@@ -250,7 +254,7 @@ export default function CalendarScreen() {
                             style={styles.editBtn}
                             onPress={() => setEditingSessionId(session.id)}
                           >
-                            <Text style={styles.editBtnText}>+ Ćwiczenia</Text>
+                            <Text style={styles.editBtnText}>Edytuj</Text>
                           </TouchableOpacity>
                         )}
                         <TouchableOpacity
@@ -309,27 +313,51 @@ export default function CalendarScreen() {
                 ))
               )}
 
-              <View style={styles.addRow}>
-                <TouchableOpacity style={styles.planBtn} onPress={handleAddGym}>
-                  <Ionicons name="barbell-outline" size={18} color="#09090B" />
-                  <Text style={styles.planBtnText}>+ Siłownia</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.planBtn, styles.cardioBtn]}
-                  onPress={() => setCardioModalVisible(true)}
-                >
-                  <Ionicons name="bicycle-outline" size={18} color="#FFFFFF" />
-                  <Text style={styles.cardioBtnText}>+ Rower / Basen</Text>
-                </TouchableOpacity>
-              </View>
+              {isPastDate ? (
+                <View style={styles.pastLockBox}>
+                  <Ionicons
+                    name="lock-closed-outline"
+                    size={16}
+                    color="#71717A"
+                  />
+                  <Text style={styles.pastLockText}>
+                    Nie można dodawać nowych treningów do dni wstecz.
+                  </Text>
+                </View>
+              ) : (
+                <View style={styles.addRow}>
+                  <TouchableOpacity
+                    style={styles.planBtn}
+                    onPress={handleAddGym}
+                  >
+                    <Ionicons
+                      name="barbell-outline"
+                      size={18}
+                      color="#09090B"
+                    />
+                    <Text style={styles.planBtnText}>+ Siłownia</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.planBtn, styles.cardioBtn]}
+                    onPress={() => setCardioModalVisible(true)}
+                  >
+                    <Ionicons
+                      name="bicycle-outline"
+                      size={18}
+                      color="#FFFFFF"
+                    />
+                    <Text style={styles.cardioBtnText}>+ Rower / Basen</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
             </View>
           </>
         ) : (
-          /* WIDOK PLANU TYGODNIOWEGO */
           <View style={styles.detailsCard}>
             <Text style={styles.templateHint}>
               Ustaw stały rozkład tygodnia — automatycznie powtórzy się w każdy
-              kolejny tydzień.
+              kolejny tydzień. Dni bez treningu działają jako Rest Day i nie
+              przerywają serii.
             </Text>
 
             <View style={styles.weekdaysRow}>
@@ -395,7 +423,8 @@ export default function CalendarScreen() {
 
             {tplSessions.length === 0 ? (
               <Text style={styles.emptyText}>
-                Dzień wolny (regeneracja). Dodaj trening poniżej.
+                Dzień wolny (Rest Day). Dodaj trening poniżej, jeśli chcesz tu
+                ćwiczyć.
               </Text>
             ) : (
               tplSessions.map((session) => (
@@ -594,7 +623,7 @@ export default function CalendarScreen() {
                       act.name,
                       act.id,
                     );
-                  } else {
+                  } else if (!isPastDate) {
                     addSession(selectedDate, "cardio", act.name, act.id);
                   }
                   setCardioModalVisible(false);
@@ -632,7 +661,12 @@ const styles = StyleSheet.create({
   segmentBtnActive: { backgroundColor: "#22C55E" },
   segmentText: { color: "#A1A1AA", fontWeight: "700", fontSize: 14 },
   segmentTextActive: { color: "#09090B" },
-  templateHint: { color: "#A1A1AA", fontSize: 13, marginBottom: 14 },
+  templateHint: {
+    color: "#A1A1AA",
+    fontSize: 13,
+    marginBottom: 14,
+    lineHeight: 18,
+  },
   weekdaysRow: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -686,6 +720,20 @@ const styles = StyleSheet.create({
   sideText: { color: "#FFFFFF", fontSize: 12, fontWeight: "600" },
   bodyWrapper: { alignItems: "center", marginVertical: 8 },
   emptyText: { color: "#71717A", fontSize: 14, marginBottom: 12 },
+  pastLockBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    backgroundColor: "#121212",
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    marginTop: 6,
+    borderWidth: 1,
+    borderColor: "#27272A",
+  },
+  pastLockText: { color: "#71717A", fontSize: 12 },
   sessionBox: {
     backgroundColor: "#121212",
     borderRadius: 12,

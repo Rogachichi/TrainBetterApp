@@ -220,7 +220,6 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
     return Array.from(muscleSet);
   };
 
-  // Zwraca sesje dla danej daty (zapisane ręcznie albo wygenerowane z planu tygodnia)
   const getSessionsForDate = (date: string): WorkoutSession[] => {
     if (workouts[date] !== undefined) {
       return workouts[date];
@@ -250,7 +249,6 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
     }));
   };
 
-  // Pomocnik: pobiera aktualne sesje dnia (z szablonu jeśli trzeba) przed ich edycją
   const getBaseSessions = (date: string) => getSessionsForDate(date);
 
   const addSession = (
@@ -278,7 +276,6 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
   const removeSession = (date: string, sessionId: string) => {
     const current = getBaseSessions(date);
     const updated = current.filter((s) => s.id !== sessionId);
-    // Zapisujemy nawet pustą tablicę [], żeby szablon nie przywrócił usuniętego treningu tego dnia
     saveWorkouts({ ...workouts, [date]: updated });
   };
 
@@ -403,7 +400,6 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
     saveWorkouts({ ...workouts, [date]: updated });
   };
 
-  // --- PLAN TYGODNIOWY (SZABLON) ---
   const addTemplateSession = (
     dayOfWeek: number,
     type: "gym" | "cardio",
@@ -496,6 +492,7 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
     return null;
   };
 
+  // Streak uwzględniający Rest Daye z planu tygodnia (lub 1 dzień przerwy, gdy plan jest pusty)
   const getStreak = () => {
     const isDateCompleted = (dateStr: string) => {
       const sessions = workouts[dateStr] || [];
@@ -508,19 +505,40 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
     };
 
     const formatDate = (d: Date) => d.toISOString().split("T")[0];
+    const hasWeeklyPlan = Object.values(weeklyTemplate).some(
+      (list) => list && list.length > 0,
+    );
 
     const today = new Date();
     const todayStr = formatDate(today);
     const isTodayDone = isDateCompleted(todayStr);
 
     const cursor = new Date(today);
-    if (!isTodayDone) {
-      cursor.setDate(cursor.getDate() - 1);
-    }
-
     let count = 0;
-    while (isDateCompleted(formatDate(cursor))) {
-      count += 1;
+
+    if (isTodayDone) {
+      count = 1;
+    }
+    cursor.setDate(cursor.getDate() - 1);
+
+    let missedInARow = 0;
+
+    for (let i = 0; i < 365; i++) {
+      const dateStr = formatDate(cursor);
+      if (isDateCompleted(dateStr)) {
+        count += 1;
+        missedInARow = 0;
+      } else if (hasWeeklyPlan) {
+        const isRestDay = (weeklyTemplate[cursor.getDay()] || []).length === 0;
+        if (!isRestDay) {
+          break;
+        }
+      } else {
+        missedInARow += 1;
+        if (missedInARow > 1) {
+          break;
+        }
+      }
       cursor.setDate(cursor.getDate() - 1);
     }
 

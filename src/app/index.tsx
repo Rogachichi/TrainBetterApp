@@ -18,6 +18,7 @@ import { CARDIO_ACTIVITIES, Exercise } from "../constants/exercises";
 import { useWorkouts } from "../context/WorkoutContext";
 
 const getTodayKey = () => new Date().toISOString().split("T")[0];
+const sanitizeNum = (val: string) => val.replace(/[^0-9.,]/g, "");
 
 export default function TodayScreen() {
   const today = getTodayKey();
@@ -163,7 +164,12 @@ export default function TodayScreen() {
                     placeholderTextColor="#71717A"
                     value={session.duration}
                     onChangeText={(val) =>
-                      updateCardioSession(today, session.id, "duration", val)
+                      updateCardioSession(
+                        today,
+                        session.id,
+                        "duration",
+                        sanitizeNum(val),
+                      )
                     }
                   />
                   <TextInput
@@ -173,7 +179,12 @@ export default function TodayScreen() {
                     placeholderTextColor="#71717A"
                     value={session.distance}
                     onChangeText={(val) =>
-                      updateCardioSession(today, session.id, "distance", val)
+                      updateCardioSession(
+                        today,
+                        session.id,
+                        "distance",
+                        sanitizeNum(val),
+                      )
                     }
                   />
                 </View>
@@ -264,7 +275,7 @@ export default function TodayScreen() {
                               entry.exerciseId,
                               set.id,
                               "weight",
-                              v,
+                              sanitizeNum(v),
                             )
                           }
                         />
@@ -281,7 +292,7 @@ export default function TodayScreen() {
                               entry.exerciseId,
                               set.id,
                               "reps",
-                              v,
+                              sanitizeNum(v),
                             )
                           }
                         />

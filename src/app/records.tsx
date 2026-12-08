@@ -23,7 +23,7 @@ type Goal = {
   current: string;
   target: string;
   unit: string;
-  direction?: "up" | "down"; // 'up' = siła/dystans, 'down' = czas (bieganie/pływanie)
+  direction?: "up" | "down";
 };
 
 type WeightGoal = {
@@ -32,6 +32,8 @@ type WeightGoal = {
   current: string;
   target: string;
 };
+
+const sanitizeNum = (val: string) => val.replace(/[^0-9.,]/g, "");
 
 const parseNum = (val?: string) => {
   if (!val) return NaN;
@@ -44,7 +46,6 @@ export default function RecordsAndGoalsScreen() {
 
   const [tab, setTab] = useState<"records" | "goals">("records");
 
-  // Stały cel: Waga ciała
   const [weightGoal, setWeightGoal] = useState<WeightGoal>({
     mode: "lose",
     start: "",
@@ -52,13 +53,13 @@ export default function RecordsAndGoalsScreen() {
     target: "",
   });
 
-  // Własne cele (siła / cardio)
   const [goals, setGoals] = useState<Goal[]>([]);
   const [title, setTitle] = useState("");
   const [current, setCurrent] = useState("");
   const [target, setTarget] = useState("");
   const [unit, setUnit] = useState("kg");
   const [direction, setDirection] = useState<"up" | "down">("up");
+  const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
     AsyncStorage.getItem(GOALS_STORAGE_KEY).then((saved) => {
@@ -81,7 +82,35 @@ export default function RecordsAndGoalsScreen() {
   };
 
   const addGoal = () => {
-    if (!title.trim() || !target.trim()) return;
+    setFormError(null);
+    if (!title.trim()) {
+      setFormError("Podaj nazwę celu.");
+      return;
+    }
+    const tarNum = parseNum(target);
+    const curNum = parseNum(current);
+
+    if (isNaN(tarNum) || tarNum <= 0) {
+      setFormError("Wartość docelowa musi być większa od 0.");
+      return;
+    }
+
+    if (direction === "down") {
+      if (isNaN(curNum) || curNum <= 0) {
+        setFormError("Podaj aktualny wynik (np. obecny czas w minutach).");
+        return;
+      }
+      if (tarNum >= curNum) {
+        setFormError(
+          "Przy celu czasowym cel musi być niższy niż wynik aktualny.",
+        );
+        return;
+      }
+    } else if (!isNaN(curNum) && tarNum <= curNum) {
+      setFormError("Cel musi być wyższy niż aktualny wynik.");
+      return;
+    }
+
     const curVal = current.trim() || "0";
     const newGoal: Goal = {
       id: `goal-${Date.now()}`,
@@ -99,7 +128,8 @@ export default function RecordsAndGoalsScreen() {
   };
 
   const updateGoalCurrent = (id: string, val: string) => {
-    const next = goals.map((g) => (g.id === id ? { ...g, current: val } : g));
+    const clean = sanitizeNum(val);
+    const next = goals.map((g) => (g.id === id ? { ...g, current: clean } : g));
     saveGoals(next);
   };
 
@@ -107,33 +137,59 @@ export default function RecordsAndGoalsScreen() {
     saveGoals(goals.filter((g) => g.id !== id));
   };
 
-  // Obliczanie postępu dla wagi ciała
   const getWeightProgress = () => {
     const s = parseNum(weightGoal.start);
     const c = parseNum(weightGoal.current);
     const t = parseNum(weightGoal.target);
+
+    if (
+      (weightGoal.start && (isNaN(s) || s <= 0)) ||
+      (weightGoal.current && (isNaN(c) || c <= 0)) ||
+      (weightGoal.target && (isNaN(t) || t <= 0))
+    ) {
+      return {
+        pct: 0,
+        remaining: null as number | null,
+        error: "Waga musi być większa od 0.",
+      };
+    }
+
+    if (!isNaN(s) && !isNaN(t)) {
+      if (weightGoal.mode === "lose" && t >= s) {
+        return {
+          pct: 0,
+          remaining: null as number | null,
+          error: "Przy redukcji cel musi być niższy niż waga startowa.",
+        };
+      }
+      if (weightGoal.mode === "gain" && t <= s) {
+        return {
+          pct: 0,
+          remaining: null as number | null,
+          error: "Przy masie cel musi być wyższy niż waga startowa.",
+        };
+      }
+    }
+
     if (isNaN(s) || isNaN(c) || isNaN(t)) {
-      return { pct: 0, remaining: null as number | null };
+      return { pct: 0, remaining: null as number | null, error: null };
     }
 
     if (weightGoal.mode === "lose") {
       const total = s - t;
       const done = s - c;
       const rem = Math.max(0, +(c - t).toFixed(1));
-      if (total <= 0) return { pct: c <= t ? 100 : 0, remaining: rem };
       const pct = Math.min(100, Math.max(0, Math.round((done / total) * 100)));
-      return { pct, remaining: rem };
+      return { pct, remaining: rem, error: null };
     } else {
       const total = t - s;
       const done = c - s;
       const rem = Math.max(0, +(t - c).toFixed(1));
-      if (total <= 0) return { pct: c >= t ? 100 : 0, remaining: rem };
       const pct = Math.min(100, Math.max(0, Math.round((done / total) * 100)));
-      return { pct, remaining: rem };
+      return { pct, remaining: rem, error: null };
     }
   };
 
-  // Obliczanie postępu dla własnych celów (w górę lub w dół)
   const getGoalPct = (goal: Goal) => {
     const c = parseNum(goal.current);
     const t = parseNum(goal.target);
@@ -162,7 +218,6 @@ export default function RecordsAndGoalsScreen() {
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
       >
-        {/* PRZEŁĄCZNIK REKORDY / CELE */}
         <View style={styles.segmentContainer}>
           <TouchableOpacity
             style={[
@@ -234,7 +289,12 @@ export default function RecordsAndGoalsScreen() {
         ) : (
           <>
             {/* STAŁY CEL: WAGA CIAŁA */}
-            <View style={styles.weightCard}>
+            <View
+              style={[
+                styles.weightCard,
+                weightStats.error && { borderColor: "#EF4444" },
+              ]}
+            >
               <View style={styles.weightHeader}>
                 <View style={styles.weightTitleRow}>
                   <Ionicons name="scale-outline" size={20} color="#22C55E" />
@@ -304,7 +364,9 @@ export default function RecordsAndGoalsScreen() {
                     placeholder="np. 90"
                     placeholderTextColor="#52525B"
                     value={weightGoal.start}
-                    onChangeText={(v) => updateWeightGoal({ start: v })}
+                    onChangeText={(v) =>
+                      updateWeightGoal({ start: sanitizeNum(v) })
+                    }
                   />
                 </View>
                 <View style={styles.weightInputCol}>
@@ -315,7 +377,9 @@ export default function RecordsAndGoalsScreen() {
                     placeholder="np. 86"
                     placeholderTextColor="#52525B"
                     value={weightGoal.current}
-                    onChangeText={(v) => updateWeightGoal({ current: v })}
+                    onChangeText={(v) =>
+                      updateWeightGoal({ current: sanitizeNum(v) })
+                    }
                   />
                 </View>
                 <View style={styles.weightInputCol}>
@@ -326,32 +390,39 @@ export default function RecordsAndGoalsScreen() {
                     placeholder="np. 80"
                     placeholderTextColor="#52525B"
                     value={weightGoal.target}
-                    onChangeText={(v) => updateWeightGoal({ target: v })}
+                    onChangeText={(v) =>
+                      updateWeightGoal({ target: sanitizeNum(v) })
+                    }
                   />
                 </View>
               </View>
 
-              <View style={styles.progressTrack}>
-                <View
-                  style={[
-                    styles.progressFill,
-                    { width: `${weightStats.pct}%` },
-                  ]}
-                />
-              </View>
-
-              {weightStats.remaining !== null && (
-                <Text style={styles.remainingText}>
-                  {weightStats.remaining === 0
-                    ? "Cel wagowy osiągnięty!"
-                    : weightGoal.mode === "lose"
-                      ? `Zostało do zrzucenia: ${weightStats.remaining} kg`
-                      : `Zostało do nabrania: ${weightStats.remaining} kg`}
-                </Text>
+              {weightStats.error ? (
+                <Text style={styles.errorText}>{weightStats.error}</Text>
+              ) : (
+                <>
+                  <View style={styles.progressTrack}>
+                    <View
+                      style={[
+                        styles.progressFill,
+                        { width: `${weightStats.pct}%` },
+                      ]}
+                    />
+                  </View>
+                  {weightStats.remaining !== null && (
+                    <Text style={styles.remainingText}>
+                      {weightStats.remaining === 0
+                        ? "Cel wagowy osiągnięty!"
+                        : weightGoal.mode === "lose"
+                          ? `Zostało do zrzucenia: ${weightStats.remaining} kg`
+                          : `Zostało do nabrania: ${weightStats.remaining} kg`}
+                    </Text>
+                  )}
+                </>
               )}
             </View>
 
-            {/* FORMULARZ WŁASNYCH CELÓW (SIŁA / CARDIO) */}
+            {/* FORMULARZ WŁASNYCH CELÓW */}
             <Text style={styles.sectionHeader}>Cele siłowe i cardio</Text>
             <View style={styles.formCard}>
               <View style={styles.modeRow}>
@@ -362,6 +433,7 @@ export default function RecordsAndGoalsScreen() {
                   ]}
                   onPress={() => {
                     setDirection("up");
+                    setFormError(null);
                     if (unit === "min") setUnit("kg");
                   }}
                 >
@@ -381,6 +453,7 @@ export default function RecordsAndGoalsScreen() {
                   ]}
                   onPress={() => {
                     setDirection("down");
+                    setFormError(null);
                     if (unit === "kg") setUnit("min");
                   }}
                 >
@@ -404,7 +477,10 @@ export default function RecordsAndGoalsScreen() {
                 }
                 placeholderTextColor="#71717A"
                 value={title}
-                onChangeText={setTitle}
+                onChangeText={(v) => {
+                  setTitle(v);
+                  setFormError(null);
+                }}
               />
               <View style={styles.inputRow}>
                 <TextInput
@@ -413,7 +489,10 @@ export default function RecordsAndGoalsScreen() {
                   placeholder="Aktualnie"
                   placeholderTextColor="#71717A"
                   value={current}
-                  onChangeText={setCurrent}
+                  onChangeText={(v) => {
+                    setCurrent(sanitizeNum(v));
+                    setFormError(null);
+                  }}
                 />
                 <TextInput
                   style={styles.input}
@@ -421,7 +500,10 @@ export default function RecordsAndGoalsScreen() {
                   placeholder="Cel"
                   placeholderTextColor="#71717A"
                   value={target}
-                  onChangeText={setTarget}
+                  onChangeText={(v) => {
+                    setTarget(sanitizeNum(v));
+                    setFormError(null);
+                  }}
                 />
                 <TextInput
                   style={[styles.input, { flex: 0.7 }]}
@@ -431,6 +513,9 @@ export default function RecordsAndGoalsScreen() {
                   onChangeText={setUnit}
                 />
               </View>
+
+              {formError && <Text style={styles.errorText}>{formError}</Text>}
+
               <TouchableOpacity style={styles.addBtn} onPress={addGoal}>
                 <Text style={styles.addBtnText}>+ Dodaj cel</Text>
               </TouchableOpacity>
@@ -547,6 +632,13 @@ const styles = StyleSheet.create({
     textAlign: "center",
     marginTop: 10,
     fontSize: 13,
+  },
+  errorText: {
+    color: "#EF4444",
+    fontSize: 12,
+    fontWeight: "600",
+    marginBottom: 10,
+    textAlign: "center",
   },
   card: {
     flexDirection: "row",
