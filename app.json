@@ -1,42 +1,37 @@
 {
   "expo": {
-    "name": "TrainBetterApp",
-    "slug": "TrainBetterApp",
+    "name": "TrainBetter",
+    "slug": "trainbetter-app",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/icon.png",
-    "scheme": "trainbetterapp",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "dark",
+    "icon": "./assets/images/icon.jpeg",
+    "splash": {
+      "image": "./assets/images/icon.jpeg",
+      "resizeMode": "contain",
+      "backgroundColor": "#121212"
+    },
     "ios": {
-      "icon": "./assets/expo.icon"
+      "supportsTablet": false,
+      "bundleIdentifier": "com.trainbetter.app"
     },
     "android": {
+      "package": "com.trainbetter.app",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/images/android-icon-foreground.png",
-        "backgroundImage": "./assets/images/android-icon-background.png",
-        "monochromeImage": "./assets/images/android-icon-monochrome.png"
-      },
-      "predictiveBackGestureEnabled": false
+        "foregroundImage": "./assets/images/icon.jpeg",
+        "backgroundColor": "#121212"
+      }
     },
-    "web": {
-      "output": "server",
-      "favicon": "./assets/images/favicon.png"
+    "extra": {
+      "eas": {
+        "projectId": "6e64867b-52e7-4173-bf20-9edf476a7d8e"
+      }
     },
-    "plugins": [
-      "expo-router",
-      [
-        "expo-splash-screen",
-        {
-          "backgroundColor": "#208AEF",
-          "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
-        }
-      ]
-    ],
-    "experiments": {
-      "typedRoutes": true,
-      "reactCompiler": true
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/6e64867b-52e7-4173-bf20-9edf476a7d8e"
     }
   }
 }

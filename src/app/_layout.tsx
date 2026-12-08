@@ -2,7 +2,51 @@ import { Ionicons } from "@expo/vector-icons";
 import { Tabs, usePathname, useRouter } from "expo-router";
 import { useEffect, useRef } from "react";
 import { PanResponder, View } from "react-native";
+import { LocaleConfig } from "react-native-calendars";
 import { WorkoutProvider } from "../context/WorkoutContext";
+
+LocaleConfig.locales["pl"] = {
+  monthNames: [
+    "Styczeń",
+    "Luty",
+    "Marzec",
+    "Kwiecień",
+    "Maj",
+    "Czerwiec",
+    "Lipiec",
+    "Sierpień",
+    "Wrzesień",
+    "Październik",
+    "Listopad",
+    "Grudzień",
+  ],
+  monthNamesShort: [
+    "Sty",
+    "Lut",
+    "Mar",
+    "Kwi",
+    "Maj",
+    "Cze",
+    "Lip",
+    "Sie",
+    "Wrz",
+    "Paź",
+    "Lis",
+    "Gru",
+  ],
+  dayNames: [
+    "Niedziela",
+    "Poniedziałek",
+    "Wtorek",
+    "Środa",
+    "Czwartek",
+    "Piątek",
+    "Sobota",
+  ],
+  dayNamesShort: ["Nd", "Pn", "Wt", "Śr", "Cz", "Pt", "So"],
+  today: "Dzisiaj",
+};
+LocaleConfig.defaultLocale = "pl";
 
 const TAB_ROUTES = ["/diet", "/calendar", "/", "/records", "/learn"] as const;
 
@@ -19,7 +63,6 @@ export default function TabLayout() {
     PanResponder.create({
       onMoveShouldSetPanResponder: (_, gestureState) => {
         const { dx, dy } = gestureState;
-        // Reaguj tylko na wyraźny ruch poziomy (nie przeszkadza w scrollowaniu pionowym)
         return Math.abs(dx) > 30 && Math.abs(dx) > Math.abs(dy) * 2;
       },
       onPanResponderRelease: (_, gestureState) => {
@@ -30,10 +73,8 @@ export default function TabLayout() {
         if (currentIndex === -1) return;
 
         if (dx < -50 && currentIndex < TAB_ROUTES.length - 1) {
-          // Przesunięcie w lewo -> następna zakładka
           router.navigate(TAB_ROUTES[currentIndex + 1]);
         } else if (dx > 50 && currentIndex > 0) {
-          // Przesunięcie w prawo -> poprzednia zakładka
           router.navigate(TAB_ROUTES[currentIndex - 1]);
         }
       },
